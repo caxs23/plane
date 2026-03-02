@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>비행 시뮬레이션: 도시 최적화</title>
+    <style>
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden; background-color: #000;
+            font-family: 'Pretendard', sans-serif; touch-action: none;
+        }
+        #game-canvas { width: 100%; height: 100%; display: block; }
+        
+        #ui-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; z-index: 10;
+        }
+
+        #lens-flare-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; z-index: 5; overflow: hidden;
+        }
+        .flare-ghost {
+            position: absolute; border-radius: 50%;
+            mix-blend-mode: screen; opacity: 0;
+            transition: opacity 0.3s;
+            filter: blur(2px);
+        }
+
+        #mode-selector {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85); display: flex; flex-direction: column;
+            justify-content: center; align-items: center; pointer-events: auto; z-index: 20;
+            transition: opacity 0.5s;
+        }
+        .mode-container { display: flex; gap: 15px; margin-top: 30px; flex-wrap: wrap; justify-content: center; }
+        .mode-btn {
+            width: 140px; padding: 15px; border-radius: 20px; border: none;
+            cursor: pointer; font-weight: bold; font-size: 1rem;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+        .mode-btn:hover { transform: scale(1.05); }
+        .btn-morning { background: #bde0fe; color: #2c3e50; box-shadow: 0 0 20px rgba(189,224,254,0.5); }
+        .btn-sunset { background: #ff7b00; color: white; box-shadow: 0 0 20px rgba(255,123,0,0.5); }
+        .btn-cloudy { background: #4a4e69; color: white; box-shadow: 0 0 20px rgba(74,78,105,0.5); }
+
+        #start-ui {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            text-align: center; color: #2c3e50; transition: opacity 0.5s;
+            background: rgba(255,255,255,0.3); padding: 40px; border-radius: 30px; 
+            backdrop-filter: blur(10px); display: none;
+        }
+
+        #hud {
+            position: absolute; top: 30px; right: 30px;
+            display: flex; flex-direction: column; align-items: flex-end;
+            opacity: 0; transition: opacity 0.8s; gap: 10px;
+        }
+        .stat-card { 
+            background: rgba(255,255,255,0.5); 
+            padding: 10px 15px; 
+            border-radius: 12px; 
+            backdrop-filter: blur(10px); 
+            box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            width: fit-content; 
+            min-width: 80px;
+        }
+        .label { font-size: 0.65rem; font-weight: bold; color: #555; line-height: 1; margin-bottom: 2px; }
+        .val-container { display: flex; align-items: baseline; gap: 2px; }
+        .val { font-size: 1.8rem; font-weight: 900; color: #ff7700; line-height: 1; }
+        .unit { font-size: 0.8rem; font-weight: 700; color: #777; }
+
+        #joystick-wrapper {
+            position: absolute; bottom: 60px; right: 60px; width: 180px; height: 180px;
+            background: rgba(255,255,255,0.05); border: 2px solid rgba(255,255,255,0.1);
+            border-radius: 50%; display: none; justify-content: center; align-items: center;
+            pointer-events: auto; touch-action: none;
+        }
+        #joystick-knob {
+            width: 80px; height: 80px; background: rgba(255,255,255,0.2); border-radius: 50%;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.05);
+        }
+
+        #boost-btn {
+            position: absolute; bottom: 40px; left: 40px; width: 70px; height: 70px;
+            background: rgba(255, 255, 255, 0.08); border: 2px solid rgba(255, 255, 255, 0.05);
+            border-radius: 50%; backdrop-filter: blur(5px);
+            pointer-events: auto; cursor: pointer; display: none;
+            transition: background 0.2s;
+        }
+        #boost-btn:active { background: rgba(255, 255, 255, 0.2); }
+
+        #end-screen {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            background: white; padding: 50px; border-radius: 40px; text-align: center;
+            display: none; pointer-events: auto; box-shadow: 0 30px 60px rgba(0,0,0,0.3);
+        }
+        .btn { background: #ffcc00; border: none; padding: 18px 50px; border-radius: 35px; font-weight: 900; cursor: pointer; color: white; margin-top: 30px; font-size: 1.2rem; }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/SMAAShader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/SMAAPass.js"></script>
+</head>
+<body>
+    <div id="mode-selector">
+        <h1 style="color: white; margin-bottom: 10px;">기후를 선택하세요</h1>
+        <div class="mode-container">
+            <button class="mode-btn btn-morning" onclick="selectMode('morning')">상쾌한 아침</button>
+            <button class="mode-btn btn-sunset" onclick="selectMode('sunset')">낭만적인 노을</button>
+            <button class="mode-btn btn-cloudy" onclick="selectMode('cloudy')">흐린 오후</button>
+        </div>
+    </div>
+
+    <canvas id="game-canvas"></canvas>
+    <div id="lens-flare-overlay"></div>
+
+    <div id="ui-layer">
+        <div id="start-ui">
+            <h1 id="start-title" style="font-size: 3rem; margin: 0;">MORNING FLIGHT</h1>
+            <p style="font-weight: bold;">화면을 위로 밀어 날리세요</p>
+        </div>
+        <div id="hud">
+            <div class="stat-card">
+                <span class="label">DISTANCE</span>
+                <div class="val-container">
+                    <span id="dist-km" class="val">0.0</span><span class="unit">km</span>
+                </div>
+            </div>
+            <div class="stat-card">
+                <span class="label">ALTITUDE</span>
+                <div class="val-container">
+                    <span id="alt" class="val">0</span><span class="unit">m</span>
+                </div>
+            </div>
+        </div>
+        <div id="joystick-wrapper"><div id="joystick-knob"></div></div>
+        <div id="boost-btn"></div>
+        <div id="end-screen">
+            <h2 style="color:#ff7700; font-size: 2rem;">비행 종료</h2>
+            <div style="font-size: 4rem; font-weight: 900; color: #333;" id="final-dist">0.0</div>
+            <p style="font-weight: bold;">km를 비행했습니다!</p>
+            <button class="btn" onclick="location.reload()">다시 비행하기</button>
+        </div>
+    </div>
+
+    <script>
+        let scene, camera, renderer, composer, clock, sun, sunVisual, sunGlow;
+        let plane, globalWater, chunks = new Map();
+        let clouds = new Map(); 
+        let state = 'WAIT_MODE';
+        let currentTheme = 'morning';
+        let totalDist = 0;
+        let lastPos = new THREE.Vector3();
+        let velocity = new THREE.Vector3();
+        
+        let audioCtx, windNoise, windFilter, windGain;
+        
+        let input = { x: 0, y: 0 };
+        let rotation = { pitch: 0, roll: 0, yaw: 0 };
+        let isBoosting = false;
+        
+        const frustum = new THREE.Frustum();
+        const projScreenMatrix = new THREE.Matrix4();
+
+        const chunkQueue = []; 
+        const pendingChunkKeys = new Set(); 
+        const TIME_SLICE_MS = 4; 
+
+        const ghostElements = [];
+        const ghostConfigs = [
+            { size: 140, dist: 0.25, color: 'rgba(255, 255, 255, 0.25)' },
+            { size: 60, dist: 0.45, color: 'rgba(230, 245, 255, 0.2)' },
+            { size: 25, dist: 0.55, color: 'rgba(255, 255, 255, 0.35)' },
+            { size: 100, dist: 0.8, color: 'rgba(255, 240, 220, 0.15)' },
+            { size: 220, dist: 1.2, color: 'rgba(255, 255, 255, 0.08)' },
+            { size: 50, dist: 1.5, color: 'rgba(240, 255, 240, 0.18)' }
+        ];
+
+        const CHUNK_SIZE = 1200; 
+        const RENDER_DIST = 4; 
+        const CLEANUP_DIST = 6; 
+        const CLOUD_RENDER_DIST = 5; 
+        const CLOUD_GRID_SIZE = 1500; 
+        
+        const SEGMENTS = 48; 
+        const GRAVITY = 0.0075;
+        const AIR_RESISTANCE = 0.994;
+        const BASE_THRUST = 0.022;
+        const BOOST_POWER = 0.046; 
+
+        const LOD_DIST_HIGH = 2700; 
+        const LOD_DIST_MID = 4800;  
+        const LOD_DIST_LOW = 6750;  
+        const LOD_DIST_SPRITE = 9750; 
+
+        const THEMES = {
+            morning: { bg: 0xbde0fe, fog: 0xbde0fe, sun: 0xfff5e6, ambient: 0x88aacc, cloud: 0xffffff, title: 'MORNING FLIGHT' },
+            sunset: { bg: 0xff7b00, fog: 0xeb5e28, sun: 0xffe0ac, ambient: 0x442211, cloud: 0xffccaa, title: 'SUNSET FLIGHT' },
+            cloudy: { bg: 0x4a4e69, fog: 0x3d405b, sun: 0x989a9c, ambient: 0x22223b, cloud: 0xaaaaaa, title: 'CLOUDY FLIGHT' }
+        };
+
+        const COLORS = {
+            grass: new THREE.Color(0x386641),
+            rock: new THREE.Color(0x4a4a4a),
+            snow: new THREE.Color(0xffffff),
+            sand: new THREE.Color(0xd4a373),
+            asphalt: new THREE.Color(0x222222),
+            roof: new THREE.Color(0x9e2a2b),
+            water: new THREE.Color(0x1a759f),
+            canyon_earth: new THREE.Color(0x8d5d46),
+  
